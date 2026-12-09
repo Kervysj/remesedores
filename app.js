@@ -191,7 +191,7 @@ function renderProg() {
 }
 document.addEventListener('click', e => {
   const q = e.target.closest('[data-quote]'); if (q) { S.route = q.dataset.quote; $('qRoute').value = S.route; initRoute(); go('rQuote'); }
-  const s = e.target.closest('[data-share]'); if (s) { const r = S.me.rates.find(x => x.id === s.dataset.share); const m = Math.min(lsGet('m_' + r.id, 1), r.maxMargin); shareRate(r, m); }
+  const s = e.target.closest('[data-share]'); if (s) { const r = S.me.rates.find(x => x.id === s.dataset.share); shareRate(r, pubRate(r)); }
 });
 
 /* ---------- cotizador ---------- */
@@ -254,7 +254,7 @@ function quoteText(c) { return 'Cotización bridigistore\nEnvías: ' + money(c.a
 $('qCopy').onclick = () => { if (!S.calc) return toast('Escribe un monto primero', true); copy(quoteText(S.calc), 'Cotización copiada'); };
 function settleText(c, from, to) { return 'Liquidación bridigistore\nRuta: ' + from + ' → ' + to + '\nCliente paga: ' + money(c.amount, from) + '\nMi comisión: ' + money(c.commission, from) + '\nEnviar al mayorista: ' + money(c.toSend, from) + '\nDestinatario recibe: ' + money(c.dest, to); }
 $('sCopy').onclick = () => { const c = S.calc; if (!c) return toast('Escribe un monto primero', true); copy(settleText(c, c.r.from, c.r.to), 'Liquidación copiada'); };
-$('qShare').onclick = () => { const c = S.calc; if (!c) return toast('Escribe un monto primero', true); shareRate(c.r, c.margin); };
+$('qShare').onclick = () => { const c = S.calc; if (!c) return toast('Escribe un monto primero', true); const o = parseNum($('qOffered').value), v = rateOk(c.r, o) ? o : c.applied; lsSet(prKey(c.r), v); shareRate(c.r, v); };
 
 $('qReview').onclick = () => {
   const c = S.calc; if (!c) return;
@@ -454,7 +454,13 @@ async function shareItems(items) { // items: [{ r, applied }] (una o dos tasas)
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); toast('Imagen descargada'); }
   } catch (e) { if (e && e.name !== 'AbortError') toast('No se pudo crear la imagen', true); }
 }
-const shareRate = (r, margin) => shareItems([{ r, applied: r.op === 'div' ? r.base * (1 + margin / 100) : r.base * (1 - margin / 100) }]);
+/* tasa que se publica: la que el revendedor escribió (ej. redondeada a 753) o, si no hay, la de su margen */
+const marginRate = (r, m) => r.op === 'div' ? r.base * (1 + m / 100) : r.base * (1 - m / 100);
+const rateBounds = r => r.op === 'div' ? [r.base, r.base * (1 + r.maxMargin / 100)] : [r.base * (1 - r.maxMargin / 100), r.base];
+const rateOk = (r, v) => { const b = rateBounds(r); return v > 0 && v >= b[0] - 1e-9 && v <= b[1] + 1e-9; };
+const prKey = r => 'pr_' + r.id;
+const pubRate = r => { const v = Number(lsGet(prKey(r), 0)); return rateOk(r, v) ? v : marginRate(r, Math.min(lsGet('m_' + r.id, 1), r.maxMargin)); };
+const shareRate = (r, applied) => shareItems([{ r, applied }]);
 /* ---------- flyer personalizable del revendedor (se guarda solo en su teléfono) ---------- */
 const FLY_COLORS = {
   verde: { n: 'Verde', a: '#3F5A1C', b: '#9CC43A', acc: '#D4EA5C' },
@@ -509,7 +515,7 @@ async function poster(items, user) {
 
 /* ---------- pestaña «Mi flyer» ---------- */
 const FLY_DEMO = { id: 'x', from: 'USD', to: 'VES', fromName: 'Dólar', toName: 'Bolívar', op: 'mul', base: 100 };
-function flyItem(r) { const m = Math.min(lsGet('m_' + r.id, 1), r.maxMargin); return { r, applied: r.op === 'div' ? r.base * (1 + m / 100) : r.base * (1 - m / 100) }; }
+function flyItem(r) { return { r, applied: pubRate(r) }; }
 const flyPickB = (rs, a) => rs.find(x => x.from === a.to && x.to === a.from) || rs.find(x => x.id !== a.id) || null; // por defecto, la ruta de regreso
 function flyRates() { // una o dos tasas, según lo que eligió el revendedor
   const rs = (S.me && S.me.rates) || [];
@@ -537,6 +543,20 @@ function flyAccess() {
     ? `<p class="fine" style="margin:0 0 10px">Tu código, guardado en este teléfono. Entras con un toque y no tienes que acordarte de él:</p><div class="codebox"><b>${esc(lic)}</b></div><div class="row2"><button class="btn ghost" id="acCopy" type="button">Copiar código</button><button class="btn ghost" id="acForget" type="button">Olvidar aquí</button></div>`
     : '<p class="fine" style="margin:0">Tu código no está guardado en este teléfono. Toca «Salir», entra de nuevo con tu código y deja activada la opción <b>Recordar mi código</b>. Si lo perdiste, bridigistore puede enviarte uno nuevo.</p>');
 }
+function flyRatesUi() { // tasa editable por cada tarjeta del flyer (ej. 752,40 → 753)
+  const box = $('flRates'); if (!box) return;
+  const rs = (S.me && S.me.rates) || []; if (!rs.length) { box.innerHTML = ''; return; }
+  const a = rs.find(x => x.id === $('flRoute').value) || rs[0], list = [a];
+  if (flyGet().two && rs.length > 1) { const b = rs.find(x => x.id === $('flRoute2').value && x.id !== a.id) || flyPickB(rs, a); if (b) list.push(b); }
+  box.innerHTML = list.map(r => { const b = rateBounds(r); return `<label for="fr_${esc(r.id)}">Tasa a publicar · ${esc(label(r))}</label><input id="fr_${esc(r.id)}" data-fr="${esc(r.id)}" inputmode="decimal" value="${esc(String(Math.round(pubRate(r) * 1e6) / 1e6).replace('.', ','))}"><small class="fine" data-frh="${esc(r.id)}">Entre ${esc(rateNum(b[0]))} y ${esc(rateNum(b[1]))}. Puedes redondearla.</small>`; }).join('');
+}
+$('flRates').addEventListener('input', e => {
+  const i = e.target.closest('[data-fr]'); if (!i) return;
+  const r = (S.me.rates || []).find(x => x.id === i.dataset.fr), h = document.querySelector('[data-frh="' + i.dataset.fr + '"]'); if (!r) return;
+  const v = parseNum(i.value), b = rateBounds(r);
+  if (rateOk(r, v)) { lsSet(prKey(r), v); h.style.color = ''; h.textContent = 'Entre ' + rateNum(b[0]) + ' y ' + rateNum(b[1]) + '. Puedes redondearla.'; flyRender(); }
+  else { h.style.color = 'var(--bad)'; h.textContent = 'Debe estar entre ' + rateNum(b[0]) + ' y ' + rateNum(b[1]) + ' (tu margen máximo).'; }
+});
 function flyModeUi() {
   const two = flyGet().two && ((S.me && S.me.rates) || []).length > 1;
   document.querySelectorAll('#flMode button').forEach(b => b.classList.toggle('on', (b.dataset.n === '2') === two));
@@ -552,7 +572,7 @@ function flyOpen() {
   const k1 = $('flRoute').dataset.k || p.r1; if (k1 && rs.some(r => r.id === k1)) $('flRoute').value = k1;
   const a = rs.find(r => r.id === $('flRoute').value) || rs[0], k2 = p.r2 && p.r2 !== (a && a.id) && rs.some(r => r.id === p.r2) ? p.r2 : (a && flyPickB(rs, a) || {}).id;
   if (k2) $('flRoute2').value = k2;
-  flyModeUi();
+  flyModeUi(); flyRatesUi();
   $('flLogoBtn').textContent = p.logo ? 'Cambiar logo' : 'Subir logo'; $('flLogoBtn').classList.toggle('has', !!p.logo);
   flyColors(); flyAccess(); flyRender();
 }
@@ -580,17 +600,17 @@ $('flBrand').onchange = () => { flySet({ brand: $('flBrand').checked }); flyRend
 $('flMode').onclick = e => {
   const b = e.target.closest('[data-n]'); if (!b) return;
   if (b.dataset.n === '2' && ((S.me.rates || []).length < 2)) return toast('Necesitas al menos dos rutas activas para mostrar dos tasas', true);
-  flySet({ two: b.dataset.n === '2' }); flyModeUi(); flyRender();
+  flySet({ two: b.dataset.n === '2' }); flyModeUi(); flyRatesUi(); flyRender();
 };
 $('flRoute').onchange = () => { // si la primera coincide con la segunda, la segunda cambia sola
   const rs = S.me.rates || [], a = rs.find(r => r.id === $('flRoute').value);
   if (a && $('flRoute2').value === a.id) { const b = flyPickB(rs, a); if (b) $('flRoute2').value = b.id; }
-  flySet({ r1: $('flRoute').value, r2: $('flRoute2').value }); flyRender();
+  flySet({ r1: $('flRoute').value, r2: $('flRoute2').value }); flyRatesUi(); flyRender();
 };
 $('flRoute2').onchange = () => {
   const rs = S.me.rates || [], b = rs.find(r => r.id === $('flRoute2').value);
   if (b && $('flRoute').value === b.id) { const o = flyPickB(rs, b); if (o) $('flRoute').value = o.id; }
-  flySet({ r1: $('flRoute').value, r2: $('flRoute2').value }); flyRender();
+  flySet({ r1: $('flRoute').value, r2: $('flRoute2').value }); flyRatesUi(); flyRender();
 };
 $('flColors').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; flySet({ color: b.dataset.c }); flyColors(); flyRender(); };
 $('flReset').onclick = () => { lsSet(flyKey(), null); flyOpen(); toast('Flyer en lo básico'); };
