@@ -2,7 +2,7 @@
 (function () {
 'use strict';
 const $ = id => document.getElementById(id);
-const S = { token: null, role: null, me: null, adm: null, calc: null, mode: 'pay', route: null, filter: 'all', reqId: null, knownPending: null, prevStatus: null, timer: null, bonus: null, bonusOk: null, bonusAt: 0, rc: { cur: null, m: 'pm', v: {} }, sigMe: null, sigAdm: null, caja: null, cajaDate: null };
+const S = { token: null, role: null, me: null, adm: null, calc: null, mode: 'pay', route: null, filter: 'all', reqId: null, knownPending: null, prevStatus: null, timer: null, bonus: null, bonusOk: null, bonusAt: 0, rc: { cur: null, m: 'pm', v: {} }, sigMe: null, sigAdm: null, caja: null, cajaDate: null, knownNotices: null };
 
 /* ------------------------------ utilidades ------------------------------ */
 const r2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -100,7 +100,7 @@ const fail = e => toast(e.message || 'Error', true);
 function saveSession() { lsSet('bds', { token: S.token, role: S.role, exp: Date.now() + 5.5 * 3600e3 }); }
 function logout(msg) {
   const wasRev = S.role === 'rev';
-  S.token = null; S.role = null; S.me = null; S.adm = null; S.knownPending = null; S.prevStatus = null; S.bonus = null; S.bonusOk = null; S.bonusAt = 0; S.sigMe = null; S.sigAdm = null; S.caja = null; S.cajaDate = null;
+  S.token = null; S.role = null; S.me = null; S.adm = null; S.knownPending = null; S.prevStatus = null; S.bonus = null; S.bonusOk = null; S.bonusAt = 0; S.sigMe = null; S.sigAdm = null; S.caja = null; S.cajaDate = null; S.knownNotices = null;
   clearInterval(S.timer); lsSet('bds', null); document.title = 'bridigistore · Remesas';
   ['vRev', 'vAdm'].forEach(i => $(i).classList.add('hidden')); $('vLogin').classList.remove('hidden');
   $('inLic').value = lsGet('bdl', '') || ''; $('inPin').value = ''; $('loginErr').textContent = msg || ''; closeSheet();
@@ -150,7 +150,7 @@ async function loadMe() {
   // aviso cuando pagan una operación
   if (S.prevStatus) d.ops.forEach(o => { if (S.prevStatus[o.id] === 'PENDIENTE' && o.status === 'PAGADA') { toast('✅ Pagamos ' + o.id + ' al destinatario'); beep(); } });
   S.prevStatus = {}; d.ops.forEach(o => S.prevStatus[o.id] = o.status);
-  S.me = d; renderRev(first);
+  S.me = d; renderRev(first); noticesCheck();
   const nr = d.rates.find(r => r.id === S.route);
   if (oldRate && nr && oldRate.base !== nr.base) { toast('La tasa base de ' + nr.from + '→' + nr.to + ' cambió a ' + rateNum(nr.base), true); }
   recalc('init');
@@ -269,7 +269,7 @@ $('qReview').onclick = () => {
         dstSave(c.r.to, S.rc.m, rc.norm, $('qClient').value);
         ['qAmount', 'qClient', 'qPayRef'].forEach(i => $(i).value = ''); S.rc.v = {}; $('rcPaste').value = ''; rcRender(); recalc('init');
         const txt = 'Hola, registré la operación ' + o.id + ': pagar ' + money(o.pay, o.currency) + ' (' + o.route + ').\nTe envío ' + money(c.toSend, c.r.from) + ' (cliente pagó ' + money(c.amount, c.r.from) + ', mi comisión ' + money(c.commission, c.r.from) + ').';
-        openSheet(`<h2>✅ Operación registrada</h2><p class="muted">${esc(o.id)} · bridigistore ya recibió el aviso y pagará al destinatario.</p><div class="settle-box"><small>Envía al mayorista</small><strong>${esc(money(c.toSend, c.r.from))}</strong><p>Tu comisión: ${esc(money(c.commission, c.r.from))}</p></div><button class="btn dark block" id="okCopy">Copiar liquidación</button>${S.me.adminWhatsapp ? '<a class="btn lime block" target="_blank" rel="noopener" href="' + esc(waLink(S.me.adminWhatsapp, txt)) + '">Avisar por WhatsApp</a>' : ''}<button class="btn primary block" id="okGo">Ver mis operaciones</button>`, () => { $('okCopy').onclick = () => copy(settleText(c, c.r.from, c.r.to), 'Liquidación copiada'); $('okGo').onclick = () => { closeSheet(); go('rOps'); }; });
+        openSheet(`<h2>✅ Operación registrada</h2><p class="muted">${esc(o.id)} · bridigistore ya recibió el aviso y pagará al destinatario.</p><div class="settle-box"><small>Envía al mayorista</small><strong>${esc(money(c.toSend, c.r.from))}</strong><p>Tu comisión: ${esc(money(c.commission, c.r.from))}</p></div><button class="btn dark block" id="okCopy">Copiar liquidación</button>${S.me.adminWhatsapp ? '<a class="btn lime block" target="_blank" rel="noopener" href="' + esc(waLink(S.me.adminWhatsapp, txt)) + '">Avisar por WhatsApp</a>' : ''}<button class="btn ghost block" id="okProof">Subir comprobante de mi pago</button><button class="btn primary block" id="okGo">Ver mis operaciones</button>`, () => { $('okCopy').onclick = () => copy(settleText(c, c.r.from, c.r.to), 'Liquidación copiada'); $('okProof').onclick = () => { closeSheet(); go('rOps'); pickProof(o.id); }; $('okGo').onclick = () => { closeSheet(); go('rOps'); }; });
         loadMe().catch(() => { });
       } catch (err) { closeSheet(); fail(err); if (err.code === 'TASA_CAMBIO') loadMe().catch(() => { }); else if (err.code !== 'ERROR' || /conexión|respuesta/i.test(err.message)) { /* conserva requestId para reintento seguro */ } else S.reqId = null; }
     });
@@ -623,9 +623,9 @@ $('flAccess').onclick = e => {
 
 /* ---------- operaciones ---------- */
 $('opFilter').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.filter = b.dataset.f; document.querySelectorAll('#opFilter button').forEach(x => x.classList.toggle('on', x === b)); renderOps(); };
-function opCard(o, admin) {
+function opCard(o, admin, hist) {
   const meta = admin ? '' : `<div class="meta"><span>Cliente pagó <b>${esc(money(o.amount, o.route.split('-')[0]))}</b></span><span>Tasa <b>${esc(rateNum(o.applied))}</b></span><span>Margen <b>${esc(o.margin)}%</b></span></div>`;
-  return `<div class="op"><div class="op-h"><b>${esc(o.id)}${admin ? ' · ' + esc(o.rev) : ''}</b>${tag(o.status)}</div><small>${esc(fdate(o.date))} · ${esc(o.route)} · ${esc(o.client)}</small><div class="pay">${esc(money(o.pay, o.currency))}</div>${meta}${sendBlock(o, admin)}${o.status === 'PAGADA' && o.paidRef ? '<div class="meta"><span>Ref. de pago <b>' + esc(o.paidRef) + '</b></span></div>' : ''}</div>`;
+  return `<div class="op"><div class="op-h"><b>${esc(o.id)}${admin ? ' · ' + esc(o.rev) : ''}</b>${tag(o.status)}</div><small>${esc(fdate(o.date))} · ${esc(o.route)} · ${esc(o.client)}</small><div class="pay">${esc(money(o.pay, o.currency))}</div>${meta}${sendBlock(o, admin)}${o.status === 'PAGADA' && o.paidRef ? '<div class="meta"><span>Ref. de pago <b>' + esc(o.paidRef) + '</b></span></div>' : ''}${proofBlock(o, admin)}${admin && o.status === 'PAGADA' && !hist ? '<div class="acts"><button class="btn ghost small full" data-hide="' + esc(o.id) + '">Mandar al historial</button></div>' : ''}${hist && o.until ? '<small class="fine" style="display:block;margin:8px 0 0">Sale de la app el ' + esc(fdate(o.until)) + '</small>' : ''}</div>`;
 }
 function renderOps() {
   const k = mkey(new Date()), st = monthStats(S.me.ops, k), n = st.paid + st.pending;
@@ -658,6 +658,92 @@ document.addEventListener('click', e => {
   else if (D.cpaall) { const x = accById(D.cpaall); if (x) copy([x.currency + ' · ' + x.method, x.holder ? 'Titular: ' + x.holder : ''].concat(accLines(x)).filter(Boolean).join('\n'), 'Cuenta copiada'); }
 });
 
+
+/* ============================================================
+   AVISOS (campanita) Y COMPROBANTES
+   ============================================================ */
+const NOTE_ICON = { OPERACION: '💸', COMPROBANTE: '🧾', TASA: '📈', RUTA: '🆕', PAGADA: '✅' };
+const notesOf = () => ((S.role === 'adm' ? S.adm : S.me) || {}).notices || [];
+const seenKey = () => 'seen_' + (S.role === 'adm' ? 'adm' : (S.me && S.me.user.id));
+function renderBell() {
+  const dot = $(S.role === 'adm' ? 'admBellDot' : 'revBellDot'); if (!dot) return;
+  const list = notesOf(); let seen = lsGet(seenKey(), null);
+  if (seen === null) { seen = list.length ? new Date(list[0].date).getTime() : Date.now(); lsSet(seenKey(), seen); } // primera vez en este teléfono: lo anterior no cuenta como nuevo
+  const n = list.filter(x => new Date(x.date).getTime() > Number(seen)).length;
+  dot.textContent = n > 9 ? '9+' : n; dot.classList.toggle('hidden', !n);
+}
+function noticesCheck() {
+  const list = notesOf();
+  if (S.knownNotices) {
+    const fresh = list.filter(n => !S.knownNotices.includes(n.id) && (S.role === 'adm' ? n.type === 'COMPROBANTE' : n.type !== 'PAGADA')); // lo demás ya tiene su propio aviso
+    if (fresh.length) { toast('🔔 ' + fresh[0].title + (fresh.length > 1 ? ' (+' + (fresh.length - 1) + ')' : '')); beep(); }
+  }
+  S.knownNotices = list.map(n => n.id); renderBell();
+}
+function openBell() {
+  const list = notesOf();
+  openSheet(`<h2>Avisos</h2>${list.length ? '<div class="notes">' + list.map(n => `<button type="button" class="note" data-nv="${esc(n.type)}"><span class="ni">${NOTE_ICON[n.type] || '🔔'}</span><span><b>${esc(n.title)}</b><small>${esc(n.text)}</small><small>${esc(ago(n.date))}</small></span></button>`).join('') + '</div>' : '<div class="empty">Todavía no hay avisos.</div>'}<button class="btn ghost block" id="bellOk">Cerrar</button>`, () => { $('bellOk').onclick = closeSheet; });
+  if (list.length) { lsSet(seenKey(), new Date(list[0].date).getTime()); renderBell(); }
+}
+$('revBell').onclick = openBell; $('admBell').onclick = openBell;
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-nv]'); if (!t) return; const ty = t.dataset.nv; closeSheet();
+  go(S.role === 'adm' ? 'aPay' : (ty === 'TASA' || ty === 'RUTA') ? 'rHome' : 'rOps');
+});
+
+/* ---------- comprobantes de pago (imagen guardada en Drive; se piden con sesión) ---------- */
+function readProof(file) { // reduce la foto para que suba rápido
+  return new Promise((ok, no) => {
+    const fr = new FileReader();
+    fr.onerror = () => no(new Error('No se pudo leer la imagen'));
+    fr.onload = () => { const im = new Image(); im.onerror = () => no(new Error('Esa imagen no se puede usar')); im.onload = () => {
+      const s = Math.min(1, 1400 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * s)); c.height = Math.max(1, Math.round(im.height * s));
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+      let d = c.toDataURL('image/jpeg', .8); if (d.length > 3000000) d = c.toDataURL('image/jpeg', .55); ok(d); }; im.src = fr.result; };
+    fr.readAsDataURL(file);
+  });
+}
+let proofId = null; const proofIn = document.createElement('input'); proofIn.type = 'file'; proofIn.accept = 'image/*'; proofIn.className = 'hidden'; document.body.appendChild(proofIn);
+proofIn.onchange = async () => {
+  const f = proofIn.files && proofIn.files[0], id = proofId; proofIn.value = ''; if (!f || !id) return;
+  try { toast('Subiendo comprobante…'); const data = await readProof(f); await api(S.role === 'adm' ? 'adminUploadProof' : 'uploadProof', { id, data }, 90000); toast('✅ Comprobante subido'); await (S.role === 'adm' ? loadAdm() : loadMe()); } catch (e) { fail(e); }
+};
+const pickProof = id => { proofId = id; proofIn.click(); };
+async function viewProof(id, which) {
+  try {
+    toast('Abriendo comprobante…');
+    const j = await api(S.role === 'adm' ? 'adminGetProof' : 'getProof', { id, which }, 60000);
+    if (!/^data:image\//.test(j.dataUrl || '')) throw new Error('No se pudo abrir el comprobante');
+    openSheet(`<h2>${which === 'adm' ? 'Comprobante del mayorista' : 'Comprobante del revendedor'}</h2><p class="muted">${esc(id)}</p><img class="proof-img" src="${j.dataUrl}" alt="Comprobante"><div class="row2"><button class="btn ghost" id="pvDl">Descargar</button><button class="btn primary" id="pvSh">Compartir</button></div><button class="btn ghost block" id="pvNo">Cerrar</button>`, () => {
+      $('pvNo').onclick = closeSheet;
+      const mk = async () => { const b = await (await fetch(j.dataUrl)).blob(); return new File([b], 'comprobante-' + id + '.jpg', { type: b.type || 'image/jpeg' }); };
+      $('pvDl').onclick = async () => { const f = await mk(), a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); };
+      $('pvSh').onclick = async () => { try { const f = await mk(); if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], text: 'Comprobante ' + id }); else $('pvDl').click(); } catch (e) { if (e && e.name !== 'AbortError') toast('No se pudo compartir', true); } };
+    });
+  } catch (e) { fail(e); }
+}
+function proofBlock(o, admin) {
+  const my = admin ? o.proofAdm : o.proofRev, other = admin ? o.proofRev : o.proofAdm, myWho = admin ? 'adm' : 'rev', otWho = admin ? 'rev' : 'adm';
+  const myLbl = admin ? 'Tu comprobante de pago al destinatario' : 'Tu comprobante de pago al mayorista', otLbl = admin ? 'Comprobante del revendedor' : 'Comprobante del mayorista (para tu cliente)';
+  return `<div class="proofs"><div class="pf"><span>${myLbl}${my ? ' <i class="ok">✓</i>' : ''}</span><div class="pfb">${my ? `<button class="btn ghost small" data-pv="${esc(o.id)}:${myWho}">Ver</button>` : ''}<button class="btn ghost small" data-pu="${esc(o.id)}">${my ? 'Cambiar' : 'Subir'}</button></div></div><div class="pf"><span>${otLbl}${other ? ' <i class="ok">✓</i>' : ''}</span><div class="pfb">${other ? `<button class="btn ghost small" data-pv="${esc(o.id)}:${otWho}">Ver</button>` : '<small>Aún no hay</small>'}</div></div></div>`;
+}
+async function hideOps(ids, clear) {
+  try { const j = await api('adminHideOps', clear ? { clearHist: true } : ids ? { ids } : { all: true }); toast(j.hidden ? (clear ? 'Historial vaciado' : 'Enviadas al historial: ' + j.hidden) : (clear ? 'El historial ya estaba vacío' : 'No había pagadas para enviar')); await loadAdm(); } catch (e) { fail(e); }
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t || !S.token) return; const D = t.dataset;
+  if (D.pu) pickProof(D.pu);
+  else if (D.pv) { const k = D.pv.lastIndexOf(':'); viewProof(D.pv.slice(0, k), D.pv.slice(k + 1)); }
+  else if (D.hide && S.role === 'adm') hideOps([D.hide]);
+});
+$('aHistClear').onclick = () => openSheet(`<h2>Vaciar historial</h2><p class="muted">Se quitan de la app las operaciones del historial. Siguen guardadas en Google Sheets.</p><div class="row2"><button class="btn ghost" id="hxNo">Cancelar</button><button class="btn danger" id="hxYes">Vaciar</button></div>`, () => { $('hxNo').onclick = closeSheet; $('hxYes').onclick = () => busy($('hxYes'), async () => { closeSheet(); await hideOps(null, true); }); });
+$('aClean').onclick = () => {
+  if (!((S.adm && S.adm.recent) || []).some(o => o.status === 'PAGADA')) return toast('No hay operaciones pagadas en la lista');
+  openSheet(`<h2>Limpiar pagadas</h2><p class="muted">Todas las operaciones pagadas pasan al Historial y aquí quedan solo las pendientes. En el Historial se conservan 3 días y luego salen de la app. En Google Sheets siguen guardadas y la Caja, los cierres y los bonos no cambian.</p><div class="row2"><button class="btn ghost" id="hcNo">Cancelar</button><button class="btn danger" id="hcYes">Limpiar pagadas</button></div>`, () => {
+    $('hcNo').onclick = closeSheet; $('hcYes').onclick = () => busy($('hcYes'), async () => { closeSheet(); await hideOps(); });
+  });
+};
+
 /* ============================================================
    ADMINISTRADOR
    ============================================================ */
@@ -665,7 +751,7 @@ function enterAdm() { $('vLogin').classList.add('hidden'); $('vAdm').classList.r
 async function loadAdm() {
   const d = await api('adminDashboard'); const sig = JSON.stringify(d); if (S.adm && sig === S.sigAdm) return; S.sigAdm = sig; const ids = d.pending.map(o => o.id);
   if (S.knownPending && ids.some(i => !S.knownPending.includes(i))) { toast('🔔 Nueva operación por pagar'); beep(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
-  S.knownPending = ids; S.adm = d; document.title = (ids.length ? '(' + ids.length + ') ' : '') + 'bridigistore · Remesas'; renderAdm();
+  S.knownPending = ids; S.adm = d; document.title = (ids.length ? '(' + ids.length + ') ' : '') + 'bridigistore · Remesas'; renderAdm(); noticesCheck();
   if (!S.bonusAt) loadBonus().then(() => { if (S.adm && S.token) { renderAdm(); if (!$('aBonus').classList.contains('hidden')) renderBonusAdmin(false); } });
 }
 const sumObj = (o, empty) => { const e = Object.entries(o || {}).filter(([, v]) => v); return e.length ? e.map(([c, v]) => money(v, c)).join('<br>') : (empty || '0,00'); };
@@ -675,8 +761,11 @@ function renderAdm() {
   $('aSum').innerHTML = `<div class="hl"><small>Total por pagar ahora</small><strong>${sumObj(t.porPagar)}</strong></div><div><small>Operaciones pendientes</small><strong>${t.opsPendientes}</strong></div><div><small>Pagado hoy</small><strong>${sumObj(t.pagadoHoy)}</strong></div><div class="wide"><small>Por recibir de revendedores (operaciones pendientes)</small><strong>${esc(sumLine(recv))}</strong></div>`;
   $('aCount').textContent = t.opsPendientes || '';
   [['aPayDot', t.opsPendientes]].forEach(([i, n]) => { $(i).textContent = n; $(i).classList.toggle('hidden', !n); });
-  $('aPending').innerHTML = d.pending.length ? d.pending.map(o => `<div class="op"><div class="op-h"><b>${esc(o.id)} · ${esc(o.rev)}</b><small>${esc(ago(o.date))}</small></div><small>${esc(o.route)} · Cliente: ${esc(o.client)}${o.payRef ? ' · Ref. cliente: ' + esc(o.payRef) : ''}</small><div class="pay">PAGAR ${esc(money(o.pay, o.currency))}</div>${sendBlock(o, true)}${recBlock(o.id, o.recipient)}<div class="acts"><button class="btn ghost small" data-cpd="${esc(o.id)}">Copiar todo</button><button class="btn ghost small" data-cpm="${esc(o.id)}">Copiar monto</button><button class="btn primary small" data-pay="${esc(o.id)}">Marcar pagada</button></div></div>`).join('') : '<div class="empty">🎉 No hay nada por pagar.</div>';
+  $('aPending').innerHTML = d.pending.length ? d.pending.map(o => `<div class="op"><div class="op-h"><b>${esc(o.id)} · ${esc(o.rev)}</b><small>${esc(ago(o.date))}</small></div><small>${esc(o.route)} · Cliente: ${esc(o.client)}${o.payRef ? ' · Ref. cliente: ' + esc(o.payRef) : ''}</small><div class="pay">PAGAR ${esc(money(o.pay, o.currency))}</div>${sendBlock(o, true)}${recBlock(o.id, o.recipient)}${proofBlock(o, true)}<div class="acts"><button class="btn ghost small" data-cpd="${esc(o.id)}">Copiar todo</button><button class="btn ghost small" data-cpm="${esc(o.id)}">Copiar monto</button><button class="btn primary small" data-pay="${esc(o.id)}">Marcar pagada</button></div></div>`).join('') : '<div class="empty">🎉 No hay nada por pagar.</div>';
   $('aRecent').innerHTML = d.recent.length ? d.recent.map(o => opCard(o, true)).join('') : '<div class="empty">Aún no hay operaciones cerradas.</div>';
+  const hs = d.history || []; $('aHistN').textContent = hs.length ? '(' + hs.length + ')' : '';
+  $('aHistList').innerHTML = hs.length ? hs.map(o => opCard(o, true, true)).join('') : '<div class="empty">El historial está vacío.</div>';
+  $('aHistClear').classList.toggle('hidden', !hs.length);
   $('aAccList').innerHTML = d.accounts.length ? d.accounts.map(x => accCard(x, true)).join('') : '<div class="empty">Agrega las cuentas del mayorista (Pix, Zelle, transferencia…).</div>';
   $('aRevList').innerHTML = d.resellers.length ? d.resellers.map(r => `<div class="op"><div class="op-h"><b>${esc(r.name)}</b>${!r.active ? '<span class="tag off">Suspendido</span>' : r.expired ? '<span class="tag vencido">Vencido</span>' : '<span class="tag PAGADA">Activo</span>'}</div><small>${esc(r.id)} · ${esc(r.whatsapp || 'sin WhatsApp')} · vence ${esc(r.expiry || 'nunca')}</small><div class="meta">${monthCell(r)}${r.maxMargin != null ? '<span>Comisión máx. <b>' + esc(pctTxt(r.maxMargin)) + '</b></span>' : ''}</div><div class="acts"><button class="btn ghost small" data-editrev="${esc(r.id)}">Editar / renovar</button></div></div>`).join('') : '<div class="empty">Crea tu primer revendedor.</div>';
   renderRates(d.rates);

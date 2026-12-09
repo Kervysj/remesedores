@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#3F5A1C">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="bridigistore">
+<title>bridigistore · Remesas</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<!-- ================= ENTRADA ================= -->
+<section id="vLogin" class="login">
+  <div class="login-card">
+    <img class="login-logo" src="logo.svg" alt="bridigistore — Recargas, streaming y servicios">
+    <h1>Panel de remesas</h1>
+    <p class="muted">Cotiza, registra y cobra tus ganancias en un solo lugar.</p>
+    <div class="tabs" id="loginTabs"><button class="on" data-tab="rev">Revendedor</button><button data-tab="adm">Administrador</button></div>
+    <form id="fRev"><label for="inLic">Código de revendedor</label><input id="inLic" placeholder="REV-XXXX-XXXX-XXXX" autocomplete="username" autocapitalize="characters" spellcheck="false"><label class="switch"><span>Recordar mi código en este teléfono</span><input type="checkbox" id="inRem" checked></label><button class="btn primary block" id="btnLic">Entrar</button></form>
+    <form id="fAdm" class="hidden"><label for="inPin">PIN de administrador</label><input id="inPin" type="password" autocomplete="current-password" inputmode="text"><button class="btn primary block" id="btnPin">Entrar como administrador</button></form>
+    <p class="err" id="loginErr"></p>
+  </div>
+</section>
+
+<!-- ================= FALTA CONFIGURAR ================= -->
+<section id="vSetup" class="login hidden"><div class="login-card"><img class="login-logo" src="logo.svg" alt="bridigistore"><h1>Falta conectar el servidor</h1><p class="muted">Abre el archivo <b>config.js</b> y pega la URL de tu Google Apps Script en <b>API_URL</b>. Los pasos están en el README.</p></div></section>
+
+<!-- ================= REVENDEDOR ================= -->
+<div id="vRev" class="app hidden">
+  <header class="top"><img src="logo.svg" alt="bridigistore" class="top-logo"><div class="top-r"><span class="who" id="revWho"></span><button class="icon-btn bell" id="revBell" aria-label="Avisos">🔔<i class="dot hidden" id="revBellDot"></i></button><button class="icon-btn" id="revOut" title="Salir" aria-label="Salir">Salir</button></div></header>
+  <div class="lic-warn hidden" id="licWarn"></div>
+  <main>
+    <!-- Inicio -->
+    <section id="rHome" class="view">
+      <div class="hero"><small>Tu comisión de este mes</small><div id="heroBal" class="hero-bal">—</div><div class="hero-sub" id="heroPend"></div><button class="btn lime" data-go="rQuote">Cotizar ahora</button></div>
+      <div id="rProg" class="prog hidden"></div>
+      <h3 class="sec">Tasas de hoy</h3>
+      <div id="rateCards" class="stack"></div>
+      <p class="fine">La tasa base la define bridigistore. Tú eliges tu margen al cotizar; tu comisión te la quedas al enviar al mayorista el monto de la liquidación.</p>
+    </section>
+
+    <!-- Cotizar -->
+    <section id="rQuote" class="view hidden">
+      <div class="card">
+        <label for="qRoute">Ruta</label><select id="qRoute"></select>
+        <div class="seg" id="qMode"><button class="on" data-mode="pay">Mi cliente paga</button><button data-mode="receive">Debe recibir</button></div>
+        <label for="qAmount" id="qAmountLbl">Monto</label>
+        <div class="amt"><span id="qCur">—</span><input id="qAmount" inputmode="decimal" placeholder="0,00" autocomplete="off"></div>
+        <div class="base-line" id="qBaseLine"></div>
+        <label>Tu margen <small id="qMaxHint" class="muted"></small></label>
+        <div class="chips" id="qChips"></div>
+        <div class="two"><div><label for="qMargin">Margen %</label><input id="qMargin" inputmode="decimal" value="0"></div><div><label for="qOffered">Tasa que ofreces</label><input id="qOffered" inputmode="decimal"></div></div>
+      </div>
+      <div class="card result" id="qResult">
+        <div class="big"><small id="qBigLbl">Tu cliente recibe</small><strong id="qBig">—</strong></div>
+        <div class="lines" id="qLines"></div>
+        <div class="row2"><button class="btn ghost" id="qCopy">Copiar cotización</button><button class="btn ghost" id="qShare">Compartir imagen</button></div>
+      </div>
+      <div class="card settle-card" id="qSettle">
+        <div class="settle-h"><b>Resumen de tu operación</b><span class="pill" id="sPill">Calculado</span></div>
+        <div class="settle-grid"><div><small>Cliente paga</small><strong id="sPay">—</strong></div><div class="com"><small>Tu comisión</small><strong id="sCom">—</strong></div></div>
+        <div class="settle-box"><small>Debes enviar al mayorista</small><strong id="sSend">—</strong><p>Este es el importe que debes transferir después de recibir el pago del cliente. Así te quedas con tu comisión de una vez.</p></div>
+        <button class="btn dark block" id="sCopy">Copiar liquidación</button>
+      </div>
+      <div class="card hidden" id="qAcc"></div>
+      <div class="card">
+        <h3 class="sec in">Datos para registrar</h3>
+        <label for="qClient">Nombre de tu cliente</label><input id="qClient" autocomplete="off" maxlength="80">
+        <label>Datos del destinatario</label>
+        <div class="saved hidden" id="rcSaved"></div>
+        <div class="chips" id="rcMethods"></div>
+        <div class="pastebox" id="rcPasteBox"><textarea id="rcPaste" rows="2" maxlength="600" placeholder="Pega aquí el mensaje con los datos y los separamos solos…"></textarea><div class="row2"><button class="btn ghost small" id="rcPasteBtn" type="button">Detectar datos</button><button class="btn ghost small" id="rcClip" type="button">Pegar del portapapeles</button></div></div>
+        <div id="rcFields"></div>
+        <div class="rec-prev hidden" id="rcPrev"></div>
+        <label for="qPayRef">Referencia del pago de tu cliente <small class="muted">(opcional)</small></label><input id="qPayRef" autocomplete="off" maxlength="80">
+        <button class="btn primary block" id="qReview" disabled>Registrar operación</button>
+        <p class="fine">Al registrar, bridigistore recibe el aviso y paga al destinatario. Recuerda enviar al mayorista el monto de la liquidación. Revisa bien los datos: no se pueden editar.</p>
+      </div>
+    </section>
+
+    <!-- Operaciones -->
+    <section id="rOps" class="view hidden">
+      <div class="card" id="opSum"></div>
+      <div class="chips" id="opFilter"><button class="on" data-f="all">Todas</button><button data-f="PENDIENTE">Pendientes</button><button data-f="PAGADA">Pagadas</button></div>
+      <div id="opList" class="stack"></div>
+    </section>
+
+    <!-- Cuentas del mayorista -->
+    <section id="rAcc" class="view hidden">
+      <div id="accList" class="stack"></div>
+      <p class="fine">Aquí están las cuentas del mayorista donde envías tu parte de cada operación. Toca <b>Copiar</b> en cada dato y pégalo en tu banco o app.</p>
+    </section>
+
+    <!-- Mi flyer -->
+    <section id="rFly" class="view hidden">
+      <div class="card">
+        <h3 class="sec in">Tu flyer</h3>
+        <img id="flyPrev" class="fly-prev" alt="Vista previa de tu flyer">
+        <div class="row2"><button class="btn primary" id="flShare" type="button">Compartir</button><button class="btn ghost" id="flDl" type="button">Descargar</button></div>
+      </div>
+      <div class="card">
+        <h3 class="sec in">Personalízalo</h3>
+        <label>Tu logo o imagen</label>
+        <div class="row2" style="margin-top:0"><button class="btn ghost" id="flLogoBtn" type="button">Subir logo</button><button class="btn ghost" id="flLogoDel" type="button">Quitar</button></div>
+        <input type="file" id="flLogoIn" accept="image/*" class="hidden">
+        <label for="flName">Nombre de tu negocio</label><input id="flName" maxlength="40" autocomplete="off">
+        <label for="flWa">Tu WhatsApp</label><input id="flWa" inputmode="tel" maxlength="25" autocomplete="off">
+        <label for="flMsg">Frase corta <small class="muted">(opcional)</small></label><input id="flMsg" maxlength="60" autocomplete="off" placeholder="Ej: Envíos rápidos y seguros">
+        <label>Color</label>
+        <div class="chips" id="flColors"></div>
+        <label>Tasas en el flyer</label><div class="seg" id="flMode" style="margin-top:0"><button type="button" class="on" data-n="1">Una tasa</button><button type="button" data-n="2">Dos tasas</button></div><label for="flRoute" id="flRouteLbl">Tasa que muestra</label><select id="flRoute"></select><div id="flRoute2Box" class="hidden"><label for="flRoute2">Segunda tasa</label><select id="flRoute2"></select></div><div id="flRates"></div>
+        <label class="switch"><span>Mostrar «Respaldado por bridigistore»</span><input type="checkbox" id="flBrand"></label>
+        <button class="btn ghost block" id="flReset" type="button">Volver a lo básico</button>
+        <p class="fine">Todo se guarda solo en este teléfono. Si cambias de teléfono, vuelve a subir tu logo.</p>
+      </div>
+      <div class="card" id="flAccess"></div>
+    </section>
+  </main>
+  <nav class="bnav" id="revNav">
+    <button class="on" data-go="rHome"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Inicio</button>
+    <button data-go="rQuote"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01"/></svg>Cotizar</button>
+    <button data-go="rOps"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Operaciones<i class="dot hidden" id="opsDot"></i></button>
+    <button data-go="rAcc"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/></svg>Cuentas</button>
+    <button data-go="rFly"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 9"/></svg>Mi flyer</button>
+  </nav>
+</div>
+
+<!-- ================= ADMINISTRADOR ================= -->
+<div id="vAdm" class="app hidden">
+  <header class="top"><img src="logo.svg" alt="bridigistore" class="top-logo"><div class="top-r"><span class="who">Administrador</span><button class="icon-btn bell" id="admBell" aria-label="Avisos">🔔<i class="dot hidden" id="admBellDot"></i></button><button class="icon-btn" id="admOut" title="Salir" aria-label="Salir">Salir</button></div></header>
+  <main>
+    <section id="aPay" class="view">
+      <div class="sum" id="aSum"></div>
+      <h3 class="sec">Por pagar <span class="count" id="aCount">0</span></h3>
+      <div id="aPending" class="stack"></div>
+      <h3 class="sec">Últimas operaciones</h3><div class="row2" style="margin:0 0 10px"><button class="btn ghost small" id="aClean" type="button">🧹 Limpiar pagadas</button><button class="btn ghost small" data-go="aHist" type="button">🗂 Historial <span id="aHistN"></span></button></div><p class="fine" style="margin:0 4px 10px">Las pagadas pasan solas al historial a los 2 días. Las pendientes nunca se quitan.</p><div id="aRecent" class="stack"></div>
+    </section>
+    <section id="aHist" class="view hidden">
+      <button class="btn ghost small" data-go="aPay" type="button" style="margin-bottom:10px">← Volver a Por pagar</button>
+      <h3 class="sec">Historial · pagadas</h3>
+      <div id="aHistList" class="stack"></div>
+      <button class="btn danger block hidden" id="aHistClear" type="button">Vaciar historial</button>
+      <p class="fine">Aquí quedan las pagadas que limpiaste (o que pasaron solas a los 2 días). Se quedan 3 días y luego salen de la app. En Google Sheets siguen todas guardadas.</p>
+    </section>
+    <section id="aAcc" class="view hidden">
+      <button class="btn primary block" id="aNewAcc">+ Nueva cuenta del mayorista</button>
+      <div id="aAccList" class="stack mt"></div>
+      <p class="fine">Los revendedores ven solo las cuentas <b>activas</b>, según la moneda de la ruta que cotizan, para saber a dónde enviar su parte sin pedírtela cada vez.</p>
+    </section>
+    <section id="aRev" class="view hidden">
+      <button class="btn primary block" id="aNewRev">+ Nuevo revendedor</button>
+      <div id="aRevList" class="stack mt"></div>
+    </section>
+    <section id="aBonus" class="view hidden">
+      <div class="lic-warn hidden" id="bnWarn" style="border-radius:12px;margin-bottom:12px"></div>
+      <div class="card">
+        <h3 class="sec in">Bonos por operaciones del mes</h3>
+        <label class="switch"><span>Bonos activos</span><input type="checkbox" id="bnOn"></label>
+        <label for="bnCur">Moneda del bono</label><input id="bnCur" maxlength="5" placeholder="USD" autocapitalize="characters">
+        <label>Niveles <small class="muted">(operaciones pagadas en el mes → bono)</small></label>
+        <div id="bnTiers"></div>
+        <button class="btn ghost block" id="bnAdd" type="button" style="margin-top:4px">+ Agregar nivel</button>
+        <label for="bnMsg">Mensaje de motivación <small class="muted">(opcional, lo ven los revendedores)</small></label><input id="bnMsg" maxlength="120" placeholder="¡Cada operación te acerca al próximo bono!">
+        <button class="btn primary block" id="bnSave">Guardar bonos</button>
+        <p class="fine">Se paga el bono del nivel más alto que alcance cada revendedor en el mes (no se suman). Solo cuentan las operaciones <b>pagadas</b>. El conteo reinicia el día 1.</p>
+      </div>
+      <h3 class="sec">Ranking del mes <span class="count" id="bnCount"></span></h3>
+      <div id="bnRank" class="stack"></div>
+    </section>
+    <section id="aCaja" class="view hidden">
+      <div id="cjBody"></div>
+      <h3 class="sec">Historial · últimos 7 días</h3>
+      <div id="cjHist" class="stack"></div>
+      <p class="fine">En la app se ven los últimos 7 días. En la hoja <b>Cierres</b> de Google Sheets queda todo guardado, un renglón por día y por ruta, para filtrar o exportar a Excel.</p>
+    </section>
+    <section id="aRate" class="view hidden">
+      <button class="btn primary block" id="aNewRate">+ Nueva ruta</button>
+      <div id="aRateList" class="stack mt"></div>
+      <p class="fine">Al cambiar una tasa base, los revendedores la ven en menos de un minuto y quien estaba cotizando con la tasa anterior debe cotizar de nuevo antes de registrar.</p>
+    </section>
+  </main>
+  <nav class="bnav" id="admNav">
+    <button class="on" data-go="aPay"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg>Por pagar<i class="dot hidden" id="aPayDot"></i></button>
+    <button data-go="aAcc"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/></svg>Cuentas</button>
+    <button data-go="aRev"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2.2.6 3.5 2.4 3.5 6"/></svg>Revend.</button>
+    <button data-go="aBonus"><svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>Bonos</button>
+    <button data-go="aCaja"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/></svg>Caja</button>
+    <button data-go="aRate"><svg viewBox="0 0 24 24"><path d="M19 5L5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg>Tasas</button>
+  </nav>
+</div>
+
+<!-- ================= MODALES ================= -->
+<div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
